@@ -11,6 +11,7 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write   # OIDC hacia AWS (CodeArtifact)
     steps:
       - uses: actions/checkout@v4
 
@@ -41,3 +42,25 @@ jobs:
             --source "https://nuget.pkg.github.com/${{ github.repository_owner }}/index.json" \
             --api-key ${{ secrets.GITHUB_TOKEN }} \
             --skip-duplicate
+
+      # Transicion a CodeArtifact (ver cowet-infra/deploy/aws/codeartifact): doble publicacion mientras convive con GitHub Packages.
+      # Se omite mientras el repo no tenga la variable CODEARTIFACT_PUBLISHER_ROLE_ARN: el workflow sigue andando antes de crear el stack.
+      - name: Configure AWS credentials (OIDC)
+        if: vars.CODEARTIFACT_PUBLISHER_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.CODEARTIFACT_PUBLISHER_ROLE_ARN }}
+          aws-region: ${{ vars.CODEARTIFACT_REGION || 'us-east-2' }}
+
+      # Corre desde un directorio sin nuget.config: el login deja la fuente en la config de usuario y un <clear/> del repo la taparia.
+      - name: Push to CodeArtifact
+        if: vars.CODEARTIFACT_PUBLISHER_ROLE_ARN != ''
+        working-directory: ${{ runner.temp }}
+        env:
+          CA_DOMAIN: ${{ vars.CODEARTIFACT_DOMAIN || 'antolaba' }}
+          CA_REPOSITORY: ${{ vars.CODEARTIFACT_REPOSITORY || 'dotnet-clients' }}
+        run: |
+          set -euo pipefail
+          owner="$(aws sts get-caller-identity --query Account --output text)"
+          aws codeartifact login --tool dotnet --domain "$CA_DOMAIN" --domain-owner "$owner" --repository "$CA_REPOSITORY" >/dev/null
+          dotnet nuget push "$GITHUB_WORKSPACE"/artifacts/*.nupkg --source "${CA_DOMAIN}/${CA_REPOSITORY}" --api-key az --skip-duplicate
