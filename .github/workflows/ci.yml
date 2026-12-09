@@ -1,0 +1,38 @@
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    branches: [master]
+  # The release workflow calls this one so a tag cannot publish an image that failed the suites.
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.x'
+
+      - name: Restore
+        run: dotnet restore MsAuthz.slnx
+
+      - name: Build
+        run: dotnet build MsAuthz.slnx -c Release --no-restore
+
+      # Integration tests start their dependencies through Testcontainers, which needs the
+      # Docker daemon that GitHub-hosted ubuntu runners provide.
+      - name: Test
+        run: dotnet test MsAuthz.slnx -c Release --no-build
