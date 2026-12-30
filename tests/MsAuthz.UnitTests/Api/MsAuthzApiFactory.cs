@@ -34,7 +34,7 @@ public class MsAuthzApiFactory : WebApplicationFactory<Program>
             services.AddSingleton<IOpenFgaAdminApi>(new FakeOpenFgaAdminApi());
 
             services.RemoveAll<ICatalogRepository>();
-            services.AddSingleton<ICatalogRepository>(new FakeCatalogRepository());
+            services.AddSingleton<ICatalogRepository>(new FakeCatalogRepository().WithRole("seller", "Seller"));
         });
     }
 }

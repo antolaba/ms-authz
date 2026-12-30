@@ -1,7 +1,7 @@
 namespace MsAuthz.Api.Contracts;
 
-/// <summary>PUT /users/{id}/roles body.</summary>
+/// <summary>PUT /users/{id}/roles body. An explicit empty list removes every role; omitting it is a 400.</summary>
 public class SetUserRolesRequest
 {
-    public List<string> RoleCodes { get; set; } = [];
+    public required List<string> RoleCodes { get; set; }
 }
