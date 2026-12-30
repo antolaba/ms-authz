@@ -52,6 +52,10 @@ public class UserRoleService(
         var toAdd = desiredCodes.Except(currentCodes, StringComparer.Ordinal).ToList();
         var toRemove = currentCodes.Except(desiredCodes, StringComparer.Ordinal).ToList();
 
+        logger.LogInformation(
+            "Changing role assignments for user {UserId} in tenant {TenantCode}: adding {AddedCodes}; removing {RemovedCodes}",
+            userId, tenantCode, toAdd, toRemove);
+
         if (toRemove.Count > 0)
         {
             var deletes = toRemove

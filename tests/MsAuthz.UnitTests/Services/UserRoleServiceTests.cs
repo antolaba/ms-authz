@@ -79,4 +79,20 @@ public class UserRoleServiceTests
 
         result.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task SetUserRolesAsync_logs_which_role_codes_were_added_and_removed()
+    {
+        var catalog = new FakeCatalogRepository().WithRole("vendedor", "Vendedor").WithRole("cajero", "Cajero");
+        var gateway = new FakeOpenFgaGateway();
+        gateway.Seed(
+            OpenFgaIdentifiers.User("jurol", "user-1"), OpenFgaIdentifiers.AssigneeRelation, OpenFgaIdentifiers.Role("jurol", "cajero"));
+        var logger = new RecordingLogger<UserRoleService>();
+        var sut = new UserRoleService(gateway, catalog, logger);
+
+        await sut.SetUserRolesAsync("jurol", "user-1", ["vendedor"]);
+
+        logger.Messages.Should().Contain(m =>
+            m.Contains("user-1") && m.Contains("jurol") && m.Contains("adding vendedor") && m.Contains("removing cajero"));
+    }
 }
