@@ -68,6 +68,9 @@ var app = builder.Build();
 // must fail the process at startup (MS-AUTHZ-SPEC.md §5), not surface as a 500 on the first call.
 app.Services.GetRequiredService<ICatalogRepository>();
 
+if (string.IsNullOrWhiteSpace(app.Configuration["Security:ApiKey"]))
+    throw new InvalidOperationException("Security:ApiKey is required.");
+
 app.UseExceptionHandler();
 
 if (app.Environment.IsDevelopment())
