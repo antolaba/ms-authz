@@ -35,9 +35,10 @@ RUN dotnet publish "MsAuthz.Api.csproj" -c $BUILD_CONFIGURATION -o /app/publish 
 FROM base AS final
 WORKDIR /app
 
-# curl for the HEALTHCHECK below — the slim aspnet image ships neither curl nor wget.
+# curl for the HEALTHCHECK below — the slim aspnet image ships neither curl nor wget. tini as PID 1,
+# so a startup failure exits the container instead of leaving it hung.
 # (Runs as root here, before the USER switch.)
-RUN apt-get update && apt-get install -y --no-install-recommends curl \
+RUN apt-get update && apt-get install -y --no-install-recommends curl tini \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=publish /app/publish .
@@ -53,4 +54,4 @@ HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
 ENV ASPNETCORE_ENVIRONMENT=Production
 ENV ASPNETCORE_URLS=http://+:6010
 
-ENTRYPOINT ["dotnet", "MsAuthz.Api.dll"]
+ENTRYPOINT ["/usr/bin/tini", "--", "dotnet", "MsAuthz.Api.dll"]
