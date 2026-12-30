@@ -36,6 +36,10 @@ public class PermissionAuthorizationBehavior<TRequest, TResponse>(
 
         var requiredCodes = requestType.GetRequiredPermissionCodes();
 
+        if (requiredCodes.Length == 0 || requiredCodes.Any(string.IsNullOrWhiteSpace))
+            throw new InvalidOperationException(
+                $"[RequirePermission] on {requestType.Name} must declare at least one permission code and no blank ones.");
+
         var tenantCode = requestContextAccessor.TenantCode ?? options.Value.DefaultTenantCode;
         var subjectId = requestContextAccessor.SubjectId;
 

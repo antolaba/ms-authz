@@ -16,6 +16,15 @@ public class PermissionAuthorizationBehaviorTests
     [RequirePermission("Sales.Write", "Sales.Approve")]
     private class MultiPermissionRequest;
 
+    [RequirePermission]
+    private class EmptyPermissionRequest;
+
+    [RequirePermission(null!)]
+    private class NullPermissionRequest;
+
+    [RequirePermission("Sales.Write", " ")]
+    private class BlankPermissionRequest;
+
     private static Task<string> Next(CancellationToken _) => Task.FromResult("handled");
 
     private static PermissionAuthorizationBehavior<TRequest, string> CreateSut<TRequest>(
@@ -134,6 +143,37 @@ public class PermissionAuthorizationBehaviorTests
         var act = () => sut.Handle(new ProtectedRequest(), Next, CancellationToken.None);
 
         await act.Should().ThrowAsync<AuthzForbiddenAccessException>();
+        authzClient.CallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public Task Handle_fails_closed_when_the_attribute_declares_no_codes()
+        => AssertMisconfiguredAttributeIsRejected(new EmptyPermissionRequest());
+
+    [Fact]
+    public Task Handle_fails_closed_when_the_attribute_codes_are_null()
+        => AssertMisconfiguredAttributeIsRejected(new NullPermissionRequest());
+
+    [Fact]
+    public Task Handle_fails_closed_when_the_attribute_declares_a_blank_code()
+        => AssertMisconfiguredAttributeIsRejected(new BlankPermissionRequest());
+
+    private static async Task AssertMisconfiguredAttributeIsRejected<TRequest>(TRequest request)
+        where TRequest : notnull
+    {
+        var handled = false;
+        var authzClient = new FakeAuthzClient("Sales.Write");
+        var accessor = new FakeAuthzRequestContextAccessor("jurol", "user-1");
+        var sut = CreateSut<TRequest>(authzClient, accessor);
+
+        var act = () => sut.Handle(request, _ =>
+        {
+            handled = true;
+            return Task.FromResult("handled");
+        }, CancellationToken.None);
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage($"*{typeof(TRequest).Name}*");
+        handled.Should().BeFalse();
         authzClient.CallCount.Should().Be(0);
     }
 }
