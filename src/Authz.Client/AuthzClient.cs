@@ -37,7 +37,11 @@ public class AuthzClient(
         var permissions = await response.Content.ReadFromJsonAsync<List<string>>(cancellationToken)
                            ?? [];
 
-        cache.Set(cacheKey, (IReadOnlyCollection<string>)permissions, _options.CacheTtl);
+        cache.Set(cacheKey, (IReadOnlyCollection<string>)permissions, new MemoryCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = _options.CacheTtl,
+            Size = 1,
+        });
 
         return permissions;
     }

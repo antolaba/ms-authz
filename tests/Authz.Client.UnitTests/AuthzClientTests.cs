@@ -84,4 +84,18 @@ public class AuthzClientTests
         stillCached.Should().BeEquivalentTo(["Iam.Read"]);
         handler.RequestedUris.Should().HaveCount(2);
     }
+
+    [Fact]
+    public async Task GetEffectivePermissionsAsync_works_with_a_host_cache_that_has_a_size_limit()
+    {
+        var handler = new SequencedHttpMessageHandler((HttpStatusCode.OK, """["Sales.Read"]"""));
+        var cache = new MemoryCache(new MemoryCacheOptions { SizeLimit = 10 });
+        var client = CreateClient(handler, cache);
+
+        await client.GetEffectivePermissionsAsync("jurol", "user-1");
+        var second = await client.GetEffectivePermissionsAsync("jurol", "user-1");
+
+        second.Should().BeEquivalentTo(["Sales.Read"]);
+        handler.RequestedUris.Should().ContainSingle();
+    }
 }
