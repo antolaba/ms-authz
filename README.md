@@ -67,7 +67,7 @@ catalog change applies to every tenant on the next deploy.
 | `GET /me/permissions?tenant=&subject=` | Flat list of permission codes. The hot path. |
 | `GET /roles` | Readable catalog (roles + the permission codes each carries). |
 | `GET /users/{id}/roles?tenant=` | Roles currently assigned to a user in a tenant. |
-| `PUT /users/{id}/roles?tenant=` | Replaces the user's role set in that tenant. Body: `{ "roleCodes": [...] }`. |
+| `PUT /users/{id}/roles?tenant=` | Replaces the user's role set in that tenant. Body: `{ "roleCodes": [...] }`; the field is required, and an explicit `[]` removes every role. |
 | `GET /health` | Liveness, no API key required. |
 
 ## Running locally
@@ -88,7 +88,9 @@ live stack:
    points at it); a real deployment supplies its own.
 3. `appsettings.Development.json` in `src/MsAuthz.Api` already points at the conventional local
    OpenFGA port (`8082`).
-4. `dotnet run --project src/MsAuthz.Api`
+4. An API key in `Security:ApiKey` (`appsettings.Development.json` already sets one). ms-authz does not
+   start without it.
+5. `dotnet run --project src/MsAuthz.Api`
 
 The service listens on **port 6010** (MS-AUTHZ-SPEC.md §6), matching the `ms-filestore` family
 (6000/6001).
@@ -179,7 +181,9 @@ public class CreateInvoiceCommandRequest : IRequest<CreateInvoiceCommandResponse
 without the attribute passes straight through (this is what makes rollout incremental — see
 MS-AUTHZ-SPEC.md §9), one with it is checked against the subject's cached effective permissions and
 throws `Authz.Client.Exceptions.AuthzForbiddenAccessException` if any listed code is missing.
-**`RequirePermission` with multiple codes is an AND**, not an OR — every code must be present.
+**`RequirePermission` with multiple codes is an AND**, not an OR — every code must be present. Declaring
+it with no codes, or with a blank one, throws `InvalidOperationException` instead of letting the
+request through.
 
 Register the behavior in the host's own MediatR pipeline (see the snippet above), **after** whatever
 behavior resolves tenant/user context and **before** validation — so an unauthorized caller never
