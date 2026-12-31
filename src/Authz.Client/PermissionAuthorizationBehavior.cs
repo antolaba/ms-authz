@@ -1,5 +1,3 @@
-using Authz.Client.Exceptions;
-using Authz.Client.Extensions;
 using MediatR;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -14,7 +12,8 @@ namespace Authz.Client;
 ///
 /// Registration order matters in the host's own pipeline: this must run AFTER whatever behavior
 /// resolves tenant/user context (TenantUserAuthorizationBehavior in estudio-contable-backend), since
-/// <see cref="IAuthzRequestContextAccessor"/> depends on that context already being set.
+/// <see cref="IAuthzRequestContextAccessor"/> depends on that context already being set. It does not see
+/// stream requests: <see cref="PermissionAuthorizationStreamBehavior{TRequest,TResponse}"/> covers those.
 /// </summary>
 public class PermissionAuthorizationBehavior<TRequest, TResponse>(
     IAuthzClient authzClient,
@@ -27,46 +26,8 @@ public class PermissionAuthorizationBehavior<TRequest, TResponse>(
     public async Task<TResponse> Handle(TRequest request, RequestHandlerDelegate<TResponse> next,
         CancellationToken cancellationToken)
     {
-        var requestType = typeof(TRequest);
-
-        if (!requestType.RequiresPermission())
-        {
-            return await next(cancellationToken);
-        }
-
-        var requiredCodes = requestType.GetRequiredPermissionCodes();
-
-        if (requiredCodes.Length == 0 || requiredCodes.Any(string.IsNullOrWhiteSpace))
-            throw new InvalidOperationException(
-                $"[RequirePermission] on {requestType.Name} must declare at least one permission code and no blank ones.");
-
-        var tenantCode = requestContextAccessor.TenantCode ?? options.Value.DefaultTenantCode;
-        var subjectId = requestContextAccessor.SubjectId;
-
-        if (string.IsNullOrEmpty(tenantCode) || string.IsNullOrEmpty(subjectId))
-        {
-            logger.LogWarning(
-                "Denying {RequestType}: no tenant/subject context available to evaluate required permission(s) {RequiredCodes}",
-                requestType.Name, requiredCodes);
-            throw new AuthzForbiddenAccessException(
-                $"No authenticated tenant/subject context to evaluate required permissions for {requestType.Name}.");
-        }
-
-        var effectivePermissions = await authzClient.GetEffectivePermissionsAsync(tenantCode, subjectId, cancellationToken);
-        var missingCodes = requiredCodes.Where(code => !effectivePermissions.Contains(code)).ToArray();
-
-        if (missingCodes.Length > 0)
-        {
-            logger.LogWarning(
-                "Denying {RequestType} for subject {SubjectId} in tenant {TenantCode}: missing permission(s) {MissingCodes}",
-                requestType.Name, subjectId, tenantCode, missingCodes);
-            throw new AuthzForbiddenAccessException(
-                $"Subject is missing required permission(s): {string.Join(", ", missingCodes)}.");
-        }
-
-        logger.LogDebug(
-            "Authorized {RequestType} for subject {SubjectId} in tenant {TenantCode}: required permission(s) {RequiredCodes} present",
-            requestType.Name, subjectId, tenantCode, requiredCodes);
+        await PermissionCheck.EnsureAllowedAsync(
+            typeof(TRequest), authzClient, requestContextAccessor, options.Value.DefaultTenantCode, logger, cancellationToken);
 
         return await next(cancellationToken);
     }

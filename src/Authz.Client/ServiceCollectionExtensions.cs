@@ -2,6 +2,7 @@ using Authz.Client.Admin;
 using MediatR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 
 namespace Authz.Client;
 
@@ -24,7 +25,7 @@ public static class ServiceCollectionExtensions
     /// services.AddMediatR(cfg =>
     /// {
     ///     // ... host behaviors that resolve tenant/user ...
-    ///     cfg.AddBehavior(typeof(IPipelineBehavior&lt;,&gt;), typeof(PermissionAuthorizationBehavior&lt;,&gt;));
+    ///     cfg.AddPermissionAuthorization();
     ///     // ... validation, etc ...
     /// });
     /// </code>
@@ -40,6 +41,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddAuthzClient(this IServiceCollection services, Action<AuthzClientOptions> configureOptions)
     {
         services.Configure(configureOptions);
+        services.TryAddTransient<TransientRetryHandler>();
         services.AddMemoryCache();
 
         services.AddHttpClient<IAuthzClient, AuthzClient>((provider, client) =>
@@ -54,7 +56,7 @@ public static class ServiceCollectionExtensions
 
             if (!string.IsNullOrEmpty(options.ApiKey))
                 client.DefaultRequestHeaders.Add("X-Api-Key", options.ApiKey);
-        });
+        }).AddHttpMessageHandler<TransientRetryHandler>();
 
         return services;
     }
@@ -76,6 +78,7 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddAuthzAdminClient(this IServiceCollection services, Action<AuthzClientOptions> configureOptions)
     {
         services.Configure(configureOptions);
+        services.TryAddTransient<TransientRetryHandler>();
 
         services.AddHttpClient<IAuthzAdminClient, AuthzAdminClient>((provider, client) =>
         {
@@ -89,8 +92,17 @@ public static class ServiceCollectionExtensions
 
             if (!string.IsNullOrEmpty(options.ApiKey))
                 client.DefaultRequestHeaders.Add("X-Api-Key", options.ApiKey);
-        });
+        }).AddHttpMessageHandler<TransientRetryHandler>();
 
         return services;
     }
+
+    /// <summary>
+    /// Adds the permission check to this slot of the host's MediatR pipeline, for requests and for
+    /// stream requests. Call it after the behaviors that resolve tenant/user and before validation.
+    /// </summary>
+    public static MediatRServiceConfiguration AddPermissionAuthorization(this MediatRServiceConfiguration configuration)
+        => configuration
+            .AddBehavior(typeof(IPipelineBehavior<,>), typeof(PermissionAuthorizationBehavior<,>))
+            .AddStreamBehavior(typeof(IStreamPipelineBehavior<,>), typeof(PermissionAuthorizationStreamBehavior<,>));
 }

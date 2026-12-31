@@ -12,6 +12,7 @@ public class AuthzClient(
     ILogger<AuthzClient> logger) : IAuthzClient
 {
     private readonly AuthzClientOptions _options = options.Value;
+    private readonly PermissionLookups _lookups = PermissionLookups.For(cache);
 
     public async Task<IReadOnlyCollection<string>> GetEffectivePermissionsAsync(
         string tenantCode, string subjectId, CancellationToken cancellationToken = default)
@@ -30,31 +31,33 @@ public class AuthzClient(
             "Cache miss for effective permissions (tenant {TenantCode}, subject {SubjectId}) — calling ms-authz",
             tenantCode, subjectId);
 
-        var requestUri = $"me/permissions?tenant={Uri.EscapeDataString(tenantCode)}&subject={Uri.EscapeDataString(subjectId)}";
-        var response = await httpClient.GetAsync(requestUri, cancellationToken);
-        response.EnsureSuccessStatusCode();
+        var lookup = _lookups.GetOrStart(
+            cache,
+            cacheKey,
+            new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = _options.CacheTtl, Size = 1 },
+            () => FetchAsync(tenantCode, subjectId));
 
-        var permissions = await response.Content.ReadFromJsonAsync<List<string>>(cancellationToken)
-                           ?? [];
-
-        cache.Set(cacheKey, (IReadOnlyCollection<string>)permissions, new MemoryCacheEntryOptions
-        {
-            AbsoluteExpirationRelativeToNow = _options.CacheTtl,
-            Size = 1,
-        });
-
-        return permissions;
+        return await lookup.WaitAsync(cancellationToken);
     }
 
     public Task InvalidateAsync(string tenantCode, string subjectId, CancellationToken cancellationToken = default)
     {
-        cache.Remove(BuildCacheKey(tenantCode, subjectId));
+        _lookups.Invalidate(cache, BuildCacheKey(tenantCode, subjectId));
 
         logger.LogDebug(
             "Invalidated cached effective permissions (tenant {TenantCode}, subject {SubjectId})",
             tenantCode, subjectId);
 
         return Task.CompletedTask;
+    }
+
+    private async Task<IReadOnlyCollection<string>> FetchAsync(string tenantCode, string subjectId)
+    {
+        var requestUri = $"me/permissions?tenant={Uri.EscapeDataString(tenantCode)}&subject={Uri.EscapeDataString(subjectId)}";
+        using var response = await httpClient.GetAsync(requestUri);
+        response.EnsureSuccessStatusCode();
+
+        return await response.Content.ReadFromJsonAsync<List<string>>() ?? [];
     }
 
     private sealed record CacheKey(string TenantCode, string SubjectId);
