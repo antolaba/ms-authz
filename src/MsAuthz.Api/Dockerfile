@@ -2,11 +2,11 @@
 # Build context MUST be the repo root (ms-authz/), not this directory, so the COPY paths below
 # resolve. From the repo root: docker build -f src/MsAuthz.Api/Dockerfile .
 
-FROM mcr.microsoft.com/dotnet/aspnet:9.0 AS base
+FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
 WORKDIR /app
 EXPOSE 6010
 
-FROM mcr.microsoft.com/dotnet/sdk:9.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 
@@ -43,8 +43,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends curl tini \
 
 COPY --from=publish /app/publish .
 
-RUN addgroup --system --gid 1001 msauthz \
-    && adduser --system --uid 1001 --ingroup msauthz msauthz \
+RUN groupadd --system --gid 1001 msauthz \
+    && useradd --system --uid 1001 --gid msauthz --no-create-home --shell /usr/sbin/nologin msauthz \
     && chown -R msauthz:msauthz /app
 USER msauthz
 

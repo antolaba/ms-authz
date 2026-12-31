@@ -67,7 +67,7 @@ catalog change applies to every tenant on the next deploy.
 | `GET /me/permissions?tenant=&subject=` | Flat list of permission codes. The hot path. |
 | `GET /roles` | Readable catalog (roles + the permission codes each carries). |
 | `GET /users/{id}/roles?tenant=` | Roles currently assigned to a user in a tenant. |
-| `PUT /users/{id}/roles?tenant=` | Replaces the user's role set in that tenant. Body: `{ "roleCodes": [...] }`; the field is required, and an explicit `[]` removes every role. |
+| `PUT /users/{id}/roles?tenant=` | Replaces the user's role set in that tenant. Body: `{ "roleCodes": [...] }`; the field is required, and an explicit `[]` removes every role. Simultaneous replaces of one user take turns and the last one wins, within a single ms-authz instance. |
 | `GET /health` | Liveness, no API key required. |
 
 ## Running locally
