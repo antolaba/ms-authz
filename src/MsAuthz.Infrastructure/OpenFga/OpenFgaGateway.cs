@@ -17,61 +17,42 @@ public class OpenFgaGateway(OpenFgaClient client, ILogger<OpenFgaGateway> logger
     /// </summary>
     private const int MaxOperationsPerWrite = 50;
 
-    public async Task WriteTuplesAsync(IReadOnlyCollection<OpenFgaTupleKey> tuples, CancellationToken cancellationToken = default)
+    public async Task ApplyTupleChangesAsync(
+        IReadOnlyCollection<OpenFgaTupleKey> deletes,
+        IReadOnlyCollection<OpenFgaTupleKey> writes,
+        CancellationToken cancellationToken = default)
     {
-        if (tuples.Count == 0)
-            return;
-
-        // OnDuplicateWrites.Ignore is what makes this idempotent: writing a tuple that already
-        // exists is a silent no-op instead of an error. That idempotency is also what makes chunking
-        // safe: a batch that fails half-way can simply be re-run.
         var options = new ClientWriteOptions
         {
-            Conflict = new ConflictOptions { OnDuplicateWrites = OnDuplicateWrites.Ignore },
-        };
-
-        foreach (var batch in tuples.Chunk(MaxOperationsPerWrite))
-        {
-            var request = new ClientWriteRequest
+            Conflict = new ConflictOptions
             {
-                Writes = batch
-                    .Select(t => new ClientTupleKey { User = t.User, Relation = t.Relation, Object = t.Object })
-                    .ToList(),
-            };
-
-            await client.Write(request, options, cancellationToken);
-        }
-
-        logger.LogDebug("Wrote {TupleCount} OpenFGA tuple(s) in batches of {BatchSize} (duplicates ignored)",
-            tuples.Count, MaxOperationsPerWrite);
-    }
-
-    public async Task DeleteTuplesAsync(IReadOnlyCollection<OpenFgaTupleKey> tuples, CancellationToken cancellationToken = default)
-    {
-        if (tuples.Count == 0)
-            return;
-
-        // OnMissingDeletes.Ignore mirrors the write side: deleting a tuple that is already gone is a
-        // silent no-op instead of an error — and, as above, is what makes chunking safe to re-run.
-        var options = new ClientWriteOptions
-        {
-            Conflict = new ConflictOptions { OnMissingDeletes = OnMissingDeletes.Ignore },
+                OnDuplicateWrites = OnDuplicateWrites.Ignore,
+                OnMissingDeletes = OnMissingDeletes.Ignore,
+            },
         };
 
-        foreach (var batch in tuples.Chunk(MaxOperationsPerWrite))
+        var changes = deletes.Select(tuple => (Tuple: tuple, IsDelete: true))
+            .Concat(writes.Select(tuple => (Tuple: tuple, IsDelete: false)));
+
+        foreach (var batch in changes.Chunk(MaxOperationsPerWrite))
         {
             var request = new ClientWriteRequest
             {
                 Deletes = batch
-                    .Select(t => new ClientTupleKeyWithoutCondition { User = t.User, Relation = t.Relation, Object = t.Object })
+                    .Where(c => c.IsDelete)
+                    .Select(c => new ClientTupleKeyWithoutCondition { User = c.Tuple.User, Relation = c.Tuple.Relation, Object = c.Tuple.Object })
+                    .ToList(),
+                Writes = batch
+                    .Where(c => !c.IsDelete)
+                    .Select(c => new ClientTupleKey { User = c.Tuple.User, Relation = c.Tuple.Relation, Object = c.Tuple.Object })
                     .ToList(),
             };
 
             await client.Write(request, options, cancellationToken);
         }
 
-        logger.LogDebug("Deleted {TupleCount} OpenFGA tuple(s) in batches of {BatchSize} (missing ones ignored)",
-            tuples.Count, MaxOperationsPerWrite);
+        logger.LogDebug("Applied {DeleteCount} delete(s) and {WriteCount} write(s) to OpenFGA in batches of {BatchSize}",
+            deletes.Count, writes.Count, MaxOperationsPerWrite);
     }
 
     public async Task<IReadOnlyList<string>> ReadObjectsForUserAsync(

@@ -9,6 +9,7 @@ namespace MsAuthz.Application.Services;
 public class UserRoleService(
     IOpenFgaGateway openFgaGateway,
     ICatalogRepository catalogRepository,
+    UserRoleUpdateLock updateLock,
     ILogger<UserRoleService> logger) : IUserRoleService
 {
     public async Task<IReadOnlyList<AssignedRoleDto>> GetUserRolesAsync(
@@ -47,6 +48,7 @@ public class UserRoleService(
         }
 
         var user = OpenFgaIdentifiers.User(tenantCode, userId);
+        using var updateSlot = await updateLock.AcquireAsync(user, cancellationToken);
         var currentCodes = await GetAssignedRoleCodesAsync(tenantCode, userId, cancellationToken);
 
         var toAdd = desiredCodes.Except(currentCodes, StringComparer.Ordinal).ToList();
@@ -56,20 +58,10 @@ public class UserRoleService(
             "Changing role assignments for user {UserId} in tenant {TenantCode}: adding {AddedCodes}; removing {RemovedCodes}",
             userId, tenantCode, toAdd, toRemove);
 
-        if (toRemove.Count > 0)
+        if (toAdd.Count > 0 || toRemove.Count > 0)
         {
-            var deletes = toRemove
-                .Select(code => new OpenFgaTupleKey(user, OpenFgaIdentifiers.AssigneeRelation, OpenFgaIdentifiers.Role(tenantCode, code)))
-                .ToList();
-            await openFgaGateway.DeleteTuplesAsync(deletes, cancellationToken);
-        }
-
-        if (toAdd.Count > 0)
-        {
-            var writes = toAdd
-                .Select(code => new OpenFgaTupleKey(user, OpenFgaIdentifiers.AssigneeRelation, OpenFgaIdentifiers.Role(tenantCode, code)))
-                .ToList();
-            await openFgaGateway.WriteTuplesAsync(writes, cancellationToken);
+            await openFgaGateway.ApplyTupleChangesAsync(
+                toRemove.Select(ToTuple).ToList(), toAdd.Select(ToTuple).ToList(), CancellationToken.None);
         }
 
         logger.LogInformation(
@@ -77,6 +69,9 @@ public class UserRoleService(
             userId, tenantCode, toAdd.Count, toRemove.Count);
 
         return await ToAssignedRoleDtosAsync(desiredCodes, cancellationToken);
+
+        OpenFgaTupleKey ToTuple(string code) =>
+            new(user, OpenFgaIdentifiers.AssigneeRelation, OpenFgaIdentifiers.Role(tenantCode, code));
     }
 
     private async Task<List<string>> GetAssignedRoleCodesAsync(

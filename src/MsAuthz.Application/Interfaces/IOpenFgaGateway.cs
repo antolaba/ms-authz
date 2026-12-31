@@ -10,11 +10,15 @@ public sealed record OpenFgaTupleKey(string User, string Relation, string Object
 /// </summary>
 public interface IOpenFgaGateway
 {
-    /// <summary>Writes tuples idempotently: a tuple that already exists is silently skipped, never an error.</summary>
-    Task WriteTuplesAsync(IReadOnlyCollection<OpenFgaTupleKey> tuples, CancellationToken cancellationToken = default);
-
-    /// <summary>Deletes tuples idempotently: a tuple that is already gone is silently skipped, never an error.</summary>
-    Task DeleteTuplesAsync(IReadOnlyCollection<OpenFgaTupleKey> tuples, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Applies deletes and writes idempotently: deleting a missing tuple or writing an existing one is
+    /// silently skipped, never an error. Changes that fit in one OpenFGA transaction are atomic; larger
+    /// ones are split with every delete ahead of the writes, so a failure partway under-grants.
+    /// </summary>
+    Task ApplyTupleChangesAsync(
+        IReadOnlyCollection<OpenFgaTupleKey> deletes,
+        IReadOnlyCollection<OpenFgaTupleKey> writes,
+        CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Partial read: every object of <paramref name="objectType"/> connected to <paramref name="user"/>

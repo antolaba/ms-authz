@@ -67,16 +67,19 @@ malformed tuple; `EffectivePermissionsService` and `UserRoleService` are the two
 
 ## Idempotency is achieved via OpenFGA's conflict options, not read-before-write — except where the operation is genuinely a replace
 
-`OpenFgaGateway.WriteTuplesAsync`/`DeleteTuplesAsync` pass `OnDuplicateWrites.Ignore` /
+`OpenFgaGateway.ApplyTupleChangesAsync` passes `OnDuplicateWrites.Ignore` /
 `OnMissingDeletes.Ignore` to the SDK's `ClientWriteOptions.Conflict`. This is what makes an add-only
 write safe to re-run without reading current state first — don't reach for read-then-diff just to get
 idempotency; it already exists at the OpenFGA call itself.
 
 One call site does read-then-diff anyway: `UserRoleService.SetUserRolesAsync`, because
 `PUT /users/{id}/roles` is a *replace*, not a plain add, so it needs to know what's currently there
-in order to know what to remove. It deletes before it adds, so a failure partway through leaves the
-user under-granted rather than over-granted — that's the direction to fail in if you add another
-case.
+in order to know what to remove. Two things keep that safe, don't drop either: the deletes and writes go
+to OpenFGA in one transaction, and `UserRoleUpdateLock` makes replaces of the same user take turns, so
+two at once can't merge into the union of both. The lock is in-process: with more than one ms-authz
+instance on the same store, simultaneous replaces of one user can still merge. A change too large for one
+transaction sends every delete first, so a failure partway through leaves the user under-granted rather
+than over-granted — that's the direction to fail in if you add another case.
 
 ## Catalog is a file, ms-authz is stateless
 
