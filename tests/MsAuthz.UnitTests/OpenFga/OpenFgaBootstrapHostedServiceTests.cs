@@ -90,4 +90,28 @@ public class OpenFgaBootstrapHostedServiceTests
         model.TypeDefinitions.Select(t => t.Type).Should().BeEquivalentTo(["user", "role"]);
         model.TypeDefinitions.Single(t => t.Type == "role").Relations.Should().ContainKey("assignee");
     }
+
+    [Fact]
+    public async Task StartAsync_stops_at_once_when_the_store_is_missing_and_may_not_be_created()
+    {
+        var adminApi = new FakeOpenFgaAdminApi().WithStore("ms-authz", "real-store", "m1");
+        var settings = new OpenFgaSettings { ApiUrl = "http://openfga", StoreName = "ms-auhtz", CreateStoreIfMissing = false };
+
+        var act = () => CreateSut(adminApi, settings).StartAsync(CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(2));
+
+        await act.Should().ThrowAsync<OpenFgaStoreNotFoundException>().WithMessage("*ms-auhtz*");
+        adminApi.CreateStoreCallCount.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task StartAsync_treats_blank_pins_as_not_set()
+    {
+        var adminApi = new FakeOpenFgaAdminApi().WithStore("ms-authz", "existing-store", "m1");
+        var settings = new OpenFgaSettings { ApiUrl = "http://openfga", StoreId = "", AuthorizationModelId = "" };
+
+        await CreateSut(adminApi, settings).StartAsync(CancellationToken.None);
+
+        adminApi.ActiveStoreId.Should().Be("existing-store");
+        adminApi.ActiveModelId.Should().Be("m1");
+    }
 }

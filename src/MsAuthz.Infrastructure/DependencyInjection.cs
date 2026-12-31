@@ -11,6 +11,8 @@ namespace MsAuthz.Infrastructure;
 
 public static class DependencyInjection
 {
+    private static readonly TimeSpan OpenFgaTimeout = TimeSpan.FromSeconds(5);
+
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
         var catalogSettings = BindAndValidate<CatalogSettings>(configuration, CatalogSettings.SectionName);
@@ -22,7 +24,7 @@ public static class DependencyInjection
             ApiUrl = openFgaSettings.ApiUrl,
             StoreId = openFgaSettings.StoreId,
             AuthorizationModelId = openFgaSettings.AuthorizationModelId,
-        }));
+        }, new HttpClient { Timeout = OpenFgaTimeout }));
         services.AddSingleton<IOpenFgaAdminApi, OpenFgaAdminApi>();
         services.AddHostedService<OpenFgaBootstrapHostedService>();
 

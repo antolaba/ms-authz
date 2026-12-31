@@ -6,7 +6,8 @@ public sealed record OpenFgaTupleKey(string User, string Relation, string Object
 /// <summary>
 /// The only thing in ms-authz allowed to talk to OpenFGA for tuples. OpenFGA holds one kind of tuple:
 /// a subject's role assignment in a tenant. Application-layer abstraction over the OpenFga.Sdk
-/// client; implemented in MsAuthz.Infrastructure.
+/// client; implemented in MsAuthz.Infrastructure. Every call throws
+/// <see cref="Common.Exceptions.AssignmentStoreUnavailableException"/> when OpenFGA cannot answer.
 /// </summary>
 public interface IOpenFgaGateway
 {
@@ -19,6 +20,9 @@ public interface IOpenFgaGateway
         IReadOnlyCollection<OpenFgaTupleKey> deletes,
         IReadOnlyCollection<OpenFgaTupleKey> writes,
         CancellationToken cancellationToken = default);
+
+    /// <summary>Succeeds only when OpenFGA answers and the store in use exists.</summary>
+    Task EnsureReadyAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
     /// Partial read: every object of <paramref name="objectType"/> connected to <paramref name="user"/>

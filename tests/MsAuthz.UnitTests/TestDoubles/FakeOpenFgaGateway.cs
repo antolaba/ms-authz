@@ -52,6 +52,11 @@ public class FakeOpenFgaGateway : IOpenFgaGateway
         return Task.CompletedTask;
     }
 
+    public Exception? ReadyFailure { get; set; }
+
+    public Task EnsureReadyAsync(CancellationToken cancellationToken = default)
+        => ReadyFailure is null ? Task.CompletedTask : Task.FromException(ReadyFailure);
+
     public async Task<IReadOnlyList<string>> ReadObjectsForUserAsync(
         string user, string relation, string objectType, CancellationToken cancellationToken = default)
     {

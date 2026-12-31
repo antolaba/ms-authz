@@ -18,7 +18,8 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
         var (statusCode, title) = exception switch
         {
             InvalidCatalogRequestException => (StatusCodes.Status400BadRequest, "Invalid request"),
-            ArgumentException => (StatusCodes.Status400BadRequest, "Invalid request"),
+            InvalidIdentifierException => (StatusCodes.Status400BadRequest, "Invalid request"),
+            AssignmentStoreUnavailableException => (StatusCodes.Status503ServiceUnavailable, "Service unavailable"),
             _ => (StatusCodes.Status500InternalServerError, "Unexpected error"),
         };
 
@@ -31,7 +32,7 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
         {
             Status = statusCode,
             Title = title,
-            Detail = exception.Message,
+            Detail = exception is MsAuthzException ? exception.Message : "ms-authz could not process the request.",
             Instance = httpContext.Request.Path,
         };
 

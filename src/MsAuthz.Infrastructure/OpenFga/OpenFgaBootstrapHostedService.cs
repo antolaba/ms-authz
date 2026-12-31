@@ -29,7 +29,7 @@ public class OpenFgaBootstrapHostedService(
                 await BootstrapAsync(cancellationToken);
                 return;
             }
-            catch (Exception ex) when (attempt < MaxAttempts && ex is not OperationCanceledException)
+            catch (Exception ex) when (attempt < MaxAttempts && ex is not (OperationCanceledException or OpenFgaStoreNotFoundException))
             {
                 logger.LogWarning(ex,
                     "OpenFGA bootstrap attempt {Attempt}/{MaxAttempts} against {ApiUrl} failed; retrying in {Delay}s",
@@ -47,8 +47,12 @@ public class OpenFgaBootstrapHostedService(
             "Bootstrapping OpenFGA with {@Request}",
             new { settings.ApiUrl, settings.StoreName, settings.StoreId, settings.AuthorizationModelId });
 
-        var storeId = settings.StoreId ?? await ResolveStoreIdAsync(cancellationToken);
-        var modelId = settings.AuthorizationModelId ?? await ResolveModelIdAsync(storeId, cancellationToken);
+        var storeId = string.IsNullOrWhiteSpace(settings.StoreId)
+            ? await ResolveStoreIdAsync(cancellationToken)
+            : settings.StoreId;
+        var modelId = string.IsNullOrWhiteSpace(settings.AuthorizationModelId)
+            ? await ResolveModelIdAsync(storeId, cancellationToken)
+            : settings.AuthorizationModelId;
 
         adminApi.UseStore(storeId, modelId);
 
@@ -69,8 +73,14 @@ public class OpenFgaBootstrapHostedService(
         if (existing.Count > 0)
             return existing[0];
 
+        if (!settings.CreateStoreIfMissing)
+            throw new OpenFgaStoreNotFoundException(settings.StoreName);
+
         var created = await adminApi.CreateStoreAsync(settings.StoreName, cancellationToken);
-        logger.LogInformation("Created OpenFGA store {StoreId} named {StoreName}", created, settings.StoreName);
+        logger.LogWarning(
+            "No OpenFGA store named {StoreName} existed, so {StoreId} was created empty: no user has any role in it. "
+            + "Expected only on a first deployment; otherwise check OpenFga:StoreName and OpenFga:ApiUrl",
+            settings.StoreName, created);
         return created;
     }
 

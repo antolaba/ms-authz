@@ -1,3 +1,6 @@
+using System.Text;
+using MsAuthz.Application.Common.Exceptions;
+
 namespace MsAuthz.Application.Common.Identifiers;
 
 /// <summary>
@@ -19,6 +22,9 @@ public static class OpenFgaIdentifiers
     public const string AssigneeRelation = "assignee";
     public const char TenantSeparator = '|';
 
+    private const int MaxUserBytes = 512;
+    private const int MaxObjectBytes = 256;
+
     public static void EnsureValidTenantCode(string tenantCode)
         => EnsureValidCode(tenantCode, nameof(tenantCode));
 
@@ -26,14 +32,14 @@ public static class OpenFgaIdentifiers
     {
         EnsureValidCode(tenantCode, nameof(tenantCode));
         EnsureValidCode(subjectId, nameof(subjectId));
-        return $"{UserType}:{tenantCode}{TenantSeparator}{subjectId}";
+        return EnsureFits($"{UserType}:{tenantCode}{TenantSeparator}{subjectId}", MaxUserBytes);
     }
 
     public static string Role(string tenantCode, string roleCode)
     {
         EnsureValidCode(tenantCode, nameof(tenantCode));
         EnsureValidCode(roleCode, nameof(roleCode));
-        return $"{RoleType}:{tenantCode}{TenantSeparator}{roleCode}";
+        return EnsureFits($"{RoleType}:{tenantCode}{TenantSeparator}{roleCode}", MaxObjectBytes);
     }
 
     /// <summary>
@@ -72,24 +78,23 @@ public static class OpenFgaIdentifiers
     public static void EnsureValidCode(string value, string paramName)
     {
         if (string.IsNullOrWhiteSpace(value))
-            throw new ArgumentException("Identifier component cannot be null or empty.", paramName);
+            throw new InvalidIdentifierException($"Invalid {paramName}: Identifier component cannot be null or empty.");
 
         if (value.Contains(':'))
-            throw new ArgumentException(
-                "':' is OpenFGA's reserved type separator and cannot appear inside an identifier component.",
-                paramName);
+            throw new InvalidIdentifierException($"Invalid {paramName}: ':' is OpenFGA's reserved type separator and cannot appear inside an identifier component.");
 
         if (value.Contains('#'))
-            throw new ArgumentException(
-                "'#' is OpenFGA's reserved userset separator and cannot appear inside an identifier component.",
-                paramName);
+            throw new InvalidIdentifierException($"Invalid {paramName}: '#' is OpenFGA's reserved userset separator and cannot appear inside an identifier component.");
 
         if (value.Contains(TenantSeparator))
-            throw new ArgumentException(
-                $"'{TenantSeparator}' is the tenant separator and cannot appear inside an identifier component.",
-                paramName);
+            throw new InvalidIdentifierException($"Invalid {paramName}: '{TenantSeparator}' is the tenant separator and cannot appear inside an identifier component.");
 
         if (value.Any(char.IsWhiteSpace))
-            throw new ArgumentException("Identifier component cannot contain whitespace.", paramName);
+            throw new InvalidIdentifierException($"Invalid {paramName}: Identifier component cannot contain whitespace.");
     }
+
+    private static string EnsureFits(string identifier, int maxBytes)
+        => Encoding.UTF8.GetByteCount(identifier) <= maxBytes
+            ? identifier
+            : throw new InvalidIdentifierException($"Identifier is longer than the {maxBytes} bytes OpenFGA accepts.");
 }

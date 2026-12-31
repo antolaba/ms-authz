@@ -17,6 +17,13 @@ public class OpenFgaSettings : IValidatableObject
     public string ApiUrl { get; set; } = string.Empty;
     public string StoreName { get; set; } = "ms-authz";
     public string? StoreId { get; set; }
+
+    /// <summary>
+    /// Whether startup may create <see cref="StoreName"/> when it does not exist. Turn it off once a
+    /// system has role assignments: a mistyped name then stops the process instead of starting on an
+    /// empty store where nobody has a role.
+    /// </summary>
+    public bool CreateStoreIfMissing { get; set; } = true;
     public string? AuthorizationModelId { get; set; }
 
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)

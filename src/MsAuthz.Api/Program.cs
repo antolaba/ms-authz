@@ -86,6 +86,12 @@ app.MapControllers();
 
 app.MapGet("/health", () => Results.Ok(new { status = "healthy" })).AllowAnonymous();
 
+app.MapGet("/health/ready", async (IOpenFgaGateway openFgaGateway, CancellationToken cancellationToken) =>
+{
+    await openFgaGateway.EnsureReadyAsync(cancellationToken);
+    return Results.Ok(new { status = "ready" });
+}).AllowAnonymous();
+
 app.Run();
 
 // Exposed so integration tests (WebApplicationFactory-style) can reference the entry point, if added later.

@@ -1,7 +1,9 @@
 using Microsoft.Extensions.Logging;
+using MsAuthz.Application.Common.Exceptions;
 using MsAuthz.Application.Interfaces;
 using OpenFga.Sdk.Client;
 using OpenFga.Sdk.Client.Model;
+using OpenFga.Sdk.Exceptions;
 
 namespace MsAuthz.Infrastructure.OpenFga;
 
@@ -48,7 +50,7 @@ public class OpenFgaGateway(OpenFgaClient client, ILogger<OpenFgaGateway> logger
                     .ToList(),
             };
 
-            await client.Write(request, options, cancellationToken);
+            await CallAsync(() => client.Write(request, options, cancellationToken), cancellationToken);
         }
 
         logger.LogDebug("Applied {DeleteCount} delete(s) and {WriteCount} write(s) to OpenFGA in batches of {BatchSize}",
@@ -70,7 +72,7 @@ public class OpenFgaGateway(OpenFgaClient client, ILogger<OpenFgaGateway> logger
             var request = new ClientReadRequest { User = user, Relation = relation, Object = $"{objectType}:" };
             var options = new ClientReadOptions { ContinuationToken = continuationToken };
 
-            var response = await client.Read(request, options, cancellationToken);
+            var response = await CallAsync(() => client.Read(request, options, cancellationToken), cancellationToken);
 
             objects.AddRange((response.Tuples ?? []).Select(t => t.Key.Object));
             continuationToken = string.IsNullOrEmpty(response.ContinuationToken) ? null : response.ContinuationToken;
@@ -78,4 +80,23 @@ public class OpenFgaGateway(OpenFgaClient client, ILogger<OpenFgaGateway> logger
 
         return objects;
     }
+
+    public Task EnsureReadyAsync(CancellationToken cancellationToken = default)
+        => CallAsync(() => client.GetStore(cancellationToken: cancellationToken), cancellationToken);
+
+    private static async Task<T> CallAsync<T>(Func<Task<T>> call, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await call();
+        }
+        catch (Exception ex) when (IsUnavailable(ex) && !cancellationToken.IsCancellationRequested)
+        {
+            throw new AssignmentStoreUnavailableException(ex);
+        }
+    }
+
+    private static bool IsUnavailable(Exception exception)
+        => exception is HttpRequestException or OperationCanceledException
+            or FgaApiInternalError or FgaApiRateLimitExceededError or FgaApiNotFoundError;
 }

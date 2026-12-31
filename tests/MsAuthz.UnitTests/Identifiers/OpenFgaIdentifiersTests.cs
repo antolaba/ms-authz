@@ -1,4 +1,5 @@
 using FluentAssertions;
+using MsAuthz.Application.Common.Exceptions;
 using MsAuthz.Application.Common.Identifiers;
 
 namespace MsAuthz.UnitTests.Identifiers;
@@ -18,7 +19,14 @@ public class OpenFgaIdentifiersTests
     public void User_rejects_a_subject_id_containing_a_reserved_character(string invalidSubject)
     {
         var act = () => OpenFgaIdentifiers.User("jurol", invalidSubject);
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<InvalidIdentifierException>();
+    }
+
+    [Fact]
+    public void User_rejects_an_identifier_longer_than_openfga_accepts()
+    {
+        var act = () => OpenFgaIdentifiers.User("jurol", new string('a', 512));
+        act.Should().Throw<InvalidIdentifierException>();
     }
 
     [Fact]
@@ -37,7 +45,7 @@ public class OpenFgaIdentifiersTests
     public void Role_rejects_a_tenant_code_containing_a_reserved_character_or_whitespace(string invalidTenant)
     {
         var act = () => OpenFgaIdentifiers.Role(invalidTenant, "vendedor");
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<InvalidIdentifierException>();
     }
 
     [Theory]
@@ -47,7 +55,7 @@ public class OpenFgaIdentifiersTests
     public void Role_rejects_a_role_code_containing_a_reserved_character(string invalidRoleCode)
     {
         var act = () => OpenFgaIdentifiers.Role("jurol", invalidRoleCode);
-        act.Should().Throw<ArgumentException>();
+        act.Should().Throw<InvalidIdentifierException>();
     }
 
     [Fact]

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
+using MsAuthz.Application.Common.Exceptions;
 using MsAuthz.Application.Common.Identifiers;
 using MsAuthz.Application.Interfaces;
 
@@ -11,7 +13,7 @@ public sealed record CatalogSnapshot(IReadOnlyList<CatalogRole> Roles, IReadOnly
 /// Loads and validates the catalog JSON file (roles, permissions, role→permission, role→role
 /// inclusion) into a <see cref="CatalogSnapshot"/>. Included roles are expanded transitively, so a
 /// role's <see cref="CatalogRole.PermissionCodes"/> is its effective set. Every failure — a missing
-/// file, malformed JSON, a duplicate or invalid code, a role referencing a permission or role that
+/// file, malformed JSON, an unknown or repeated property, an empty catalog, a duplicate or invalid code, a role referencing a permission or role that
 /// doesn't exist, an inclusion cycle — surfaces as an <see cref="InvalidOperationException"/> naming
 /// the file and the problem. ms-authz must never start with an invalid or missing catalog.
 /// </summary>
@@ -20,6 +22,8 @@ public static class CatalogFileLoader
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         PropertyNameCaseInsensitive = true,
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
+        AllowDuplicateProperties = false,
     };
 
     public static CatalogSnapshot Load(string path)
@@ -35,16 +39,27 @@ public static class CatalogFileLoader
         }
         catch (JsonException ex)
         {
-            throw new InvalidOperationException($"Catalog file '{path}' is not valid JSON: {ex.Message}", ex);
+            throw new InvalidOperationException($"Catalog file '{path}' is not a valid catalog: {ex.Message}", ex);
         }
 
         if (document is null)
             throw new InvalidOperationException($"Catalog file '{path}' is empty or could not be parsed.");
 
-        var permissions = ValidatePermissions(document.Permissions ?? [], path);
-        var roles = ValidateRoles(document.Roles ?? [], permissions, path);
+        var permissions = ValidatePermissions(RequireEntries(document.Permissions, "permissions", path), path);
+        var roles = ValidateRoles(RequireEntries(document.Roles, "roles", path), permissions, path);
 
         return new CatalogSnapshot(roles, permissions);
+    }
+
+    private static List<T> RequireEntries<T>(List<T>? entries, string property, string path) where T : class
+    {
+        if (entries is null || entries.Count == 0)
+            throw new InvalidOperationException($"Catalog file '{path}': '{property}' is missing or empty.");
+
+        if (entries.Any(entry => entry is null))
+            throw new InvalidOperationException($"Catalog file '{path}': '{property}' contains a null entry.");
+
+        return entries;
     }
 
     private static IReadOnlyList<CatalogPermission> ValidatePermissions(List<CatalogFilePermission> rawPermissions, string path)
@@ -85,6 +100,10 @@ public static class CatalogFileLoader
 
             if (string.IsNullOrWhiteSpace(role.Name))
                 throw new InvalidOperationException($"Catalog file '{path}': role '{role.Code}' is missing a name.");
+
+            if (role.Permissions is null && role.Includes is null)
+                throw new InvalidOperationException(
+                    $"Catalog file '{path}': role '{role.Code}' declares neither permissions nor includes.");
 
             foreach (var included in role.Includes ?? [])
             {
@@ -167,7 +186,7 @@ public static class CatalogFileLoader
         {
             OpenFgaIdentifiers.EnsureValidCode(code, kind);
         }
-        catch (ArgumentException ex)
+        catch (InvalidIdentifierException ex)
         {
             throw new InvalidOperationException($"Catalog file '{path}': invalid {kind} code '{code}': {ex.Message}", ex);
         }

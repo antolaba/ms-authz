@@ -194,6 +194,31 @@ public class CatalogFileLoaderTests : IDisposable
         act.Should().Throw<InvalidOperationException>().WithMessage($"*{path}*");
     }
 
+    [Theory]
+    [InlineData("{}", "*permissions*missing or empty*")]
+    [InlineData("""{"permissions":[],"roles":[]}""", "*permissions*missing or empty*")]
+    [InlineData("""{"permissions":[{"code":"a","module":"m"}]}""", "*roles*missing or empty*")]
+    [InlineData("""{"permissions":[{"code":"a","module":"m"}],"roles":[null]}""", "*roles*null*")]
+    [InlineData("""{"permissions":[{"code":"a","module":"m"}],"roles":[{"code":"r","name":"R"}]}""", "*'r'*neither permissions nor includes*")]
+    [InlineData("""{"permissions":[{"code":"a","module":"m"}],"roles":[{"code":"r","name":"R","permissions":[],"include":["x"]}]}""", "*include*")]
+    [InlineData("""{"permissions":[{"code":"a","module":"m"}],"roles":[{"code":"r","name":"R","permissions":["a"],"permissions":[]}]}""", "*permissions*")]
+    public void Load_rejects_a_catalog_that_would_silently_grant_nothing(string json, string expectedMessage)
+    {
+        var path = WriteCatalog(json);
+
+        var act = () => CatalogFileLoader.Load(path);
+
+        act.Should().Throw<InvalidOperationException>().WithMessage(expectedMessage);
+    }
+
+    [Fact]
+    public void Load_accepts_a_role_that_explicitly_has_no_permissions()
+    {
+        var path = WriteCatalog("""{"permissions":[{"code":"a","module":"m"}],"roles":[{"code":"r","name":"R","permissions":[]}]}""");
+
+        CatalogFileLoader.Load(path).Roles.Should().ContainSingle().Which.PermissionCodes.Should().BeEmpty();
+    }
+
     private string WriteCatalog(string json)
     {
         var path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid()}.json");
