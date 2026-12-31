@@ -107,9 +107,9 @@ OpenFGA, no Docker. `tests/MsAuthz.UnitTests/TestDoubles/` holds in-memory fakes
 and `ICatalogRepository` — extend those, don't reach for a real OpenFGA or a database for anything
 covered by this repo's unit tests. `CatalogFileLoader` is the one piece of Infrastructure worth
 testing directly (it has real parsing/validation logic, not just a thin OpenFGA/HTTP wrapper) —
-`tests/MsAuthz.UnitTests/Catalog/` exercises it against real temp files. If integration tests against
-a real OpenFGA are added later, they need their own opt-in project/trait so the default `dotnet test`
-run stays infrastructure-free.
+`tests/MsAuthz.UnitTests/Catalog/` exercises it against real temp files. Tests against a real OpenFGA live
+in `tests/MsAuthz.IntegrationTests`, which stays out of `MsAuthz.slnx` so the default run needs no
+infrastructure; it reads `OPENFGA_API_URL`, and CI runs it.
 
 ## Business codes: there isn't one
 

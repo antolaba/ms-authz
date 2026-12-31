@@ -68,7 +68,11 @@ catalog change applies to every tenant on the next deploy.
 | `GET /roles` | Readable catalog (roles + the permission codes each carries). |
 | `GET /users/{id}/roles?tenant=` | Roles currently assigned to a user in a tenant. |
 | `PUT /users/{id}/roles?tenant=` | Replaces the user's role set in that tenant. Body: `{ "roleCodes": [...] }`; the field is required, and an explicit `[]` removes every role. Simultaneous replaces of one user take turns and the last one wins, within a single ms-authz instance. |
-| `GET /health` | Liveness, no API key required. |
+| `GET /health` | Liveness, no API key required. Stays healthy when OpenFGA is down. |
+| `GET /health/ready` | Readiness, no API key required. `503` when OpenFGA cannot answer or the store is gone. |
+
+Errors are RFC 7807 bodies: `400` for a bad request (unknown role, invalid or overlong identifier), `503` when
+OpenFGA is unavailable (worth retrying), `500` for anything unexpected, with the detail only in the log.
 
 ## Running locally
 
@@ -81,11 +85,14 @@ live stack:
    model into it if the store has none. The model is embedded in the assembly from
    `openfga/model.json`, generated from the canonical `openfga/model.fga` (see `openfga/README.md`).
    Set `OpenFga:StoreId` / `OpenFga:AuthorizationModelId` only if you want to pin a specific one.
+   Once a system has role assignments, set `OpenFga:CreateStoreIfMissing` to `false`: a mistyped store
+   name then stops the process instead of starting on an empty store where nobody has a role.
    If OpenFGA is not up yet, ms-authz retries for about thirty seconds and then fails to start.
    There is no per-tenant setup: a tenant exists in ms-authz as soon as a role is assigned in it.
 2. A catalog file — `Catalog:Path` in configuration, defaulting to `catalog.json` next to the binary.
    `docs/catalog.example.json` is a small generic example (`appsettings.Development.json` already
-   points at it); a real deployment supplies its own.
+   points at it); a real deployment supplies its own. ms-authz does not start with an empty catalog, an
+   unknown or repeated property, or a role that declares neither `permissions` nor `includes`.
 3. `appsettings.Development.json` in `src/MsAuthz.Api` already points at the conventional local
    OpenFGA port (`8082`).
 4. An API key in `Security:ApiKey` (`appsettings.Development.json` already sets one). ms-authz does not
@@ -129,7 +136,7 @@ builder.Services.AddMediatR(cfg =>
 {
     cfg.RegisterServicesFromAssembly(Assembly.GetExecutingAssembly());
     // ... host behaviors that resolve tenant and user ...
-    cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(PermissionAuthorizationBehavior<,>));
+    cfg.AddPermissionAuthorization();
     // ... validation, etc ...
 });
 ```
@@ -185,7 +192,11 @@ throws `Authz.Client.Exceptions.AuthzForbiddenAccessException` if any listed cod
 it with no codes, or with a blank one, throws `InvalidOperationException` instead of letting the
 request through.
 
-Register the behavior in the host's own MediatR pipeline (see the snippet above), **after** whatever
+`AddPermissionAuthorization` covers both `IRequest` and `IStreamRequest`. MediatR sends streams through a
+separate pipeline, so a host that registers only `PermissionAuthorizationBehavior<,>` by hand leaves
+`[RequirePermission]` unenforced on its stream requests.
+
+Call it in the host's own MediatR pipeline (see the snippet above), **after** whatever
 behavior resolves tenant/user context and **before** validation — so an unauthorized caller never
 receives a validation error that discloses details about a resource it cannot access. In
 `estudio-contable-backend` that slot is between `TenantUserAuthorizationBehavior` and
@@ -194,6 +205,14 @@ receives a validation error that discloses details about a resource it cannot ac
 `AuthzForbiddenAccessException` is intentionally independent of any host's exception hierarchy — wire
 it into your global exception handler next to your own forbidden-access exception so both map to the
 same 403.
+
+### Lookups, caching and outages
+
+Permissions are cached per subject for `CacheTtl`. Simultaneous lookups of one subject share a single
+request, and `InvalidateAsync` also discards a lookup already running, so an answer read before a role
+change is never cached after it. Reads are retried twice (after 250 ms and 1 s) on a connection failure or
+a 5xx, all within `RequestTimeout`; role replaces are never retried. If ms-authz stays down, the call throws
+and the request is not authorized.
 
 ### `IAuthzAdminClient`
 
@@ -210,7 +229,8 @@ src/
   Authz.Client/             NuGet SDK for .NET consumers
 tests/
   MsAuthz.UnitTests/        Identifiers, tenant filtering, role replacement, catalog loading, OpenFGA bootstrap
-  Authz.Client.UnitTests/   Attribute/extension + pipeline-behavior tests
+  Authz.Client.UnitTests/   Attribute, pipeline behaviors, lookups and retries
+  MsAuthz.IntegrationTests/ The service against a real OpenFGA; opt-in, not in MsAuthz.slnx
 docs/                       MS-AUTHZ-SPEC.md and the example catalog file
 docker/                     Dockerfile lives in src/MsAuthz.Api; compose fragment lives here
 ```
@@ -226,9 +246,17 @@ dotnet test MsAuthz.slnx
 ```
 
 Both run with **no external dependencies** — no Postgres, no OpenFGA. `MsAuthz.Infrastructure`'s
-`OpenFgaGateway` is never exercised directly in tests; instead, the Application layer's services are
+`OpenFgaGateway` is not covered there beyond an unreachable server; instead, the Application layer's services are
 tested against in-memory fakes of `IOpenFgaGateway` and `ICatalogRepository`
 (`tests/MsAuthz.UnitTests/TestDoubles/`). This is deliberate: the interfaces those services depend on
 are the actual contract worth testing at this layer, and it keeps the whole suite runnable offline.
 `CatalogFileLoader` itself — the one piece of Infrastructure with real logic worth testing directly —
 is covered against real temp files in `tests/MsAuthz.UnitTests/Catalog/`.
+
+The integration tests need a running OpenFGA and create their own store in it. CI runs them, and also builds
+the image and starts it:
+
+```bash
+docker run -d --rm --name openfga-it -p 127.0.0.1:8089:8080 openfga/openfga:v1.19.0 run
+OPENFGA_API_URL=http://127.0.0.1:8089 dotnet test tests/MsAuthz.IntegrationTests
+```

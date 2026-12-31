@@ -34,7 +34,51 @@ jobs:
       - name: Build
         run: dotnet build MsAuthz.slnx -c Release --no-restore
 
-      # Integration tests start their dependencies through Testcontainers, which needs the
-      # Docker daemon that GitHub-hosted ubuntu runners provide.
       - name: Test
         run: dotnet test MsAuthz.slnx -c Release --no-build
+
+  integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.x'
+
+      - name: Start OpenFGA
+        run: |
+          docker run -d --name openfga -p 127.0.0.1:8080:8080 openfga/openfga:v1.19.0 run
+          curl -sf --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz
+
+      - name: Test against OpenFGA
+        run: dotnet test tests/MsAuthz.IntegrationTests -c Release
+        env:
+          OPENFGA_API_URL: http://127.0.0.1:8080
+
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: docker build -f src/MsAuthz.Api/Dockerfile -t ms-authz:ci .
+
+      - name: Start against OpenFGA
+        run: |
+          docker network create ci
+          docker run -d --name openfga --network ci openfga/openfga:v1.19.0 run
+          docker run -d --name ms-authz --network ci -p 127.0.0.1:6010:6010 \
+            -v "$PWD/docs/catalog.example.json:/app/catalog.json:ro" \
+            -e Catalog__Path=/app/catalog.json \
+            -e OpenFga__ApiUrl=http://openfga:8080 \
+            -e Security__ApiKey=ci \
+            ms-authz:ci
+          curl -sf --retry 40 --retry-delay 1 --retry-all-errors http://127.0.0.1:6010/health/ready
+          curl -sf -H 'X-Api-Key: ci' http://127.0.0.1:6010/roles
+
+      - name: Logs
+        if: failure()
+        run: docker logs ms-authz
